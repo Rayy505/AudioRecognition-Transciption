@@ -1,16 +1,12 @@
 from pathlib import Path
-import re
 
 import librosa
 import numpy as np
-import soundfile as sf
 
 
 SAMPLE_RATE = 16_000
 FRAME_LENGTH = 512
 HOP_LENGTH = 128
-RECORD_DURATION = 4
-TRAINING_ROOT = Path("training")
 
 
 def preprocess(audio_path):
@@ -26,7 +22,7 @@ def save_audio(audio, sr, path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     audio = np.asarray(audio, dtype=np.float32)
-    sf.write(path, audio, sr)
+    librosa.output.write_wav(str(path), audio, sr)
     return str(path)
 
 
@@ -185,76 +181,11 @@ def process_voice(input_path, training_root="training", output_root="processed")
     }
 
 
-def get_next_sample_number(folder):
-    """Return the next number without overwriting samples if numbering has gaps."""
-    folder.mkdir(parents=True, exist_ok=True)
-    numbers = [
-        int(match.group(1))
-        for path in folder.glob("sample_*.wav")
-        if (match := re.fullmatch(r"sample_(\d+)\.wav", path.name))
-    ]
-    return max(numbers, default=0) + 1
-
-
-def record_sample(speaker_name, phrase_name):
-    """Record one utterance and save identical copies in both labeled datasets."""
-    import sounddevice as sd
-
-    for value, label in ((speaker_name, "speaker"), (phrase_name, "phrase")):
-        if not re.fullmatch(r"[a-z0-9_-]+", value):
-            raise ValueError(f"{label.title()} name must use letters, digits, _ or -.")
-
-    speaker_folder = TRAINING_ROOT / "speakers" / speaker_name
-    phrase_folder = TRAINING_ROOT / "phrases" / phrase_name
-    speaker_number = get_next_sample_number(speaker_folder)
-    phrase_number = get_next_sample_number(phrase_folder)
-
-    print(f"\n================================\nSpeaker: {speaker_name}\n"
-          f"Phrase: {phrase_name.replace('_', ' ')}\n================================")
-    input("Press ENTER when ready...")
-    print("Recording... Keep the first 0.25 seconds silent, then speak!")
-    audio = sd.rec(
-        int(RECORD_DURATION * SAMPLE_RATE), samplerate=SAMPLE_RATE,
-        channels=1, dtype="float32"
-    )
-    sd.wait()
-
-    speaker_path = speaker_folder / f"sample_{speaker_number:03d}.wav"
-    phrase_path = phrase_folder / f"sample_{phrase_number:03d}.wav"
-    sf.write(speaker_path, audio, SAMPLE_RATE)
-    sf.write(phrase_path, audio, SAMPLE_RATE)
-    print(f"\nSample saved!\nSpeaker dataset: {speaker_path}\nPhrase dataset: {phrase_path}")
-
-
-def collect_training_data():
-    """Interactively record labeled examples for the two regression models."""
-    print("=== AUDIO TRAINING DATA COLLECTOR ===")
-    while True:
-        speaker = input("\nSpeaker name (or 'exit'): ").strip().lower()
-        if speaker == "exit":
-            break
-        phrase = input("Phrase spoken: ").strip().lower().replace(" ", "_")
-        if not speaker or not phrase:
-            print("Speaker and phrase cannot be empty.")
-            continue
-        try:
-            record_sample(speaker, phrase)
-        except ValueError as error:
-            print(error)
-            continue
-        if input("\nRecord another sample? (y/n): ").strip().lower() != "y":
-            break
-    print("\nDataset collection finished!")
-
-
 if __name__ == "__main__":
     import sys
 
-    if len(sys.argv) == 2 and sys.argv[1] == "record":
-        collect_training_data()
-        raise SystemExit(0)
     if len(sys.argv) != 2:
-        raise SystemExit("Usage: python audioProcessing.py input.wav | record")
+        raise SystemExit("Usage: python voice_pipeline.py input.wav")
 
     result = process_voice(sys.argv[1])
     for stage, path in result["audio_files"].items():
